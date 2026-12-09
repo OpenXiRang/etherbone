@@ -4,6 +4,7 @@ import Vector::*;
 import ConfigReg::*;
 import RegIf::*;
 import EtherboneRegs::*;
+import EbProto::*;
 
 typedef struct {
   Bool wrPtp;
@@ -47,41 +48,44 @@ module mkEtherbone#(EtherboneCfg cfg)(EtherboneIfc#(aw, dw, words))
 
   rule step_eb;
     if (cfg.wrPtp && r.ctrl[1] == 1'b1) begin
-      if (subNsR >= 32'hFFFF_FF00) begin
-        subNsR <= 0;
-        taiR   <= taiR + 1;
-      end else begin
-        subNsR <= subNsR + 32'd125;
-      end
+      let wrNx = ebWrPhaseStep(taiR, subNsR);
+      taiR   <= tpl_1(wrNx);
+      subNsR <= tpl_2(wrNx);
     end
 
     if (cmdP[0]) begin
       cmdP[0] <= False;
       Bit#(8) c = cmdV[0];
-      if (r.eb_hdr[31:16] != 16'h4E6F) begin
+      if (!ebMagicOk(r.eb_hdr)) begin
         errR     <= True;
         probeOkR <= False;
         doneR    <= True;
       end else begin
         errR <= False;
-        if (c == 8'h1) begin
-          rspHdrR  <= 32'h4E6F_1102;
-          probeOkR <= True;
-          doneR    <= True;
-        end else if (c == 8'h2) begin
-          for (Integer i = 0; i < nWords; i = i + 1)
-            if (r.rec_addr == fromInteger(i)) csrMem[i] <= r.rec_wdata;
-          doneR <= True;
-        end else if (c == 8'h3) begin
-          Bit#(32) rv = 0;
-          for (Integer i = 0; i < nWords; i = i + 1)
-            if (r.rec_addr == fromInteger(i)) rv = csrMem[i];
-          rdatR <= rv;
-          doneR <= True;
-        end else if (c == 8'h4 && cfg.wrPtp) begin
-          rdatR <= subNsR;
-          doneR <= True;
-        end
+        case (ebDecodeCmd(c))
+          EbProbe: begin
+            rspHdrR  <= ebProbeRspHdr;
+            probeOkR <= True;
+            doneR    <= True;
+          end
+          EbWrite: begin
+            for (Integer i = 0; i < nWords; i = i + 1)
+              if (r.rec_addr == fromInteger(i)) csrMem[i] <= r.rec_wdata;
+            doneR <= True;
+          end
+          EbRead: begin
+            Bit#(32) rv = 0;
+            for (Integer i = 0; i < nWords; i = i + 1)
+              if (r.rec_addr == fromInteger(i)) rv = csrMem[i];
+            rdatR <= rv;
+            doneR <= True;
+          end
+          EbWrPhase: if (cfg.wrPtp) begin
+            rdatR <= subNsR;
+            doneR <= True;
+          end
+          default: noAction;
+        endcase
       end
     end
   endrule

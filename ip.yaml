@@ -2,7 +2,9 @@ name: etherbone
 version: 0.1.0
 spec: '0.3'
 kind: ip
-lang: bsv
+lang:
+- bsv
+- bh
 identity:
   slug: etherbone-xirang-bsv
   display_name: OHWR Etherbone and White Rabbit PTP Core
